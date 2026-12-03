@@ -54,8 +54,7 @@ impl Options {
             match arg.as_str() {
                 "--mock-llm" | "--stop-on-stdin-close" => flags.push(arg),
                 "--root" | "--app" | "--web" | "--host-bin" | "--port" | "--host-port"
-                | "--ready-file"
-                | "--session-secret" | "--max-running" => {
+                | "--ready-file" | "--session-secret" | "--max-running" => {
                     let value = it.next().ok_or_else(|| format!("{arg} 缺少参数值"))?;
                     values.insert(arg, value);
                 }
@@ -83,7 +82,10 @@ impl Options {
             port: number("--port", 0)? as u16,
             host_port: values
                 .get("--host-port")
-                .map(|v| v.parse::<u16>().map_err(|_| format!("--host-port 的值无效：{v}")))
+                .map(|v| {
+                    v.parse::<u16>()
+                        .map_err(|_| format!("--host-port 的值无效：{v}"))
+                })
                 .transpose()?,
             ready_file: values
                 .get("--ready-file")
