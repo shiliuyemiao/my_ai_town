@@ -1,0 +1,64 @@
+name: build-linux
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    # 与服务器系统对齐，避免 GLIBC 不匹配
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 系统信息
+        run: |
+          cat /etc/os-release
+          ldd --version | head -1
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: 安装 pnpm
+        run: corepack enable && corepack prepare pnpm@latest --activate
+
+      - name: 安装 Rust 1.88
+        uses: dtolnay/rust-toolchain@1.88.0
+
+      - name: 缓存 cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: 前端依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 编译 Rust（release）
+        run: cargo build --locked --release -p host -p manager --bins
+
+      - name: 构建前端
+        run: pnpm build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+
+      - name: 打包产物
+        run: |
+          mkdir -p dist-out
+          cp target/release/host dist-out/ 2>/dev/null || true
+          cp target/release/manager dist-out/ 2>/dev/null || true
+          cp -r frontend/town-2d/dist dist-out/town-2d-dist 2>/dev/null || \
+          cp -r frontend/town-2d/build dist-out/town-2d-dist 2>/dev/null || true
+          cp config/providers.json dist-out/ 2>/dev/null || true
+          tar -czf my-ai-town-linux-x86_64.tar.gz -C dist-out .
+          ls -lh my-ai-town-linux-x86_64.tar.gz
+
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: my-ai-town-linux-x86_64
+          path: my-ai-town-linux-x86_64.tar.gz
+          retention-days: 7
