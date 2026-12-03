@@ -52,6 +52,7 @@ jobs:
         run: |
           mkdir -p dist-out
           cp target/release/host dist-out/ || true
+          cp target/release/town-manager dist-out/ || true
           cp target/release/manager dist-out/ || true
           for d in frontend/town-2d/dist frontend/town-2d/build frontend/town-2d/.output; do
             [ -d "$d" ] && cp -r "$d" dist-out/town-2d-dist && break
