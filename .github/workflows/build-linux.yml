@@ -2,37 +2,40 @@ name: build-linux
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 jobs:
   build:
-    # 与服务器系统对齐，避免 GLIBC 不匹配
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
 
       - name: 系统信息
         run: |
-          cat /etc/os-release
+          cat /etc/os-release | head -2
           ldd --version | head -1
+          df -h / | tail -1
 
       - name: 安装 Node
         uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
-          cache: pnpm
+          node-version: "24.14.1"
 
       - name: 安装 pnpm
-        run: corepack enable && corepack prepare pnpm@latest --activate
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.34.5 --activate
+          pnpm -v
 
-      - name: 安装 Rust 1.88
-        uses: dtolnay/rust-toolchain@1.88.0
+      - name: 安装 Rust
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal
+          rustup default 1.88.0
+          rustc --version
 
-      - name: 缓存 cargo
-        uses: Swatinem/rust-cache@v2
+      - name: 系统依赖
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libssl-dev
 
       - name: 前端依赖
         run: pnpm install --frozen-lockfile
@@ -48,11 +51,12 @@ jobs:
       - name: 打包产物
         run: |
           mkdir -p dist-out
-          cp target/release/host dist-out/ 2>/dev/null || true
-          cp target/release/manager dist-out/ 2>/dev/null || true
-          cp -r frontend/town-2d/dist dist-out/town-2d-dist 2>/dev/null || \
-          cp -r frontend/town-2d/build dist-out/town-2d-dist 2>/dev/null || true
-          cp config/providers.json dist-out/ 2>/dev/null || true
+          cp target/release/host dist-out/ || true
+          cp target/release/manager dist-out/ || true
+          for d in frontend/town-2d/dist frontend/town-2d/build frontend/town-2d/.output; do
+            [ -d "$d" ] && cp -r "$d" dist-out/town-2d-dist && break
+          done
+          cp -r config dist-out/config || true
           tar -czf my-ai-town-linux-x86_64.tar.gz -C dist-out .
           ls -lh my-ai-town-linux-x86_64.tar.gz
 
