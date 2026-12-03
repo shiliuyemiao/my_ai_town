@@ -41,6 +41,8 @@ pub struct Hosts {
     pub config: PathBuf,
     pub max_running: usize,
     pub mock_llm: bool,
+    /// 世界进程的 ws 端口；None 表示交给系统随机分配。
+    pub host_port: Option<u16>,
     running: Mutex<HashMap<String, Record>>,
 }
 
