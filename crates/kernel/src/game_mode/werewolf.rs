@@ -11,9 +11,9 @@ use crate::error::{KernelError, Result};
 use crate::{World, DAY};
 use protocol::{
     DeathCause, EventActor, EventInfo, EventSpeech, FactKind, GameModeAction, GameModeContext,
-    GameModeView, Killing, WerewolfBallot, WerewolfCheck, WerewolfContext, WerewolfLine,
-    WerewolfNight, WerewolfOut as Out, WerewolfPhase as Phase, WerewolfRole as Role, WerewolfSeat,
-    WerewolfSide as Side, WerewolfView,
+    GameModeView, Killing, WerewolfBallot, WerewolfCheck, WerewolfContext, WerewolfDay,
+    WerewolfLine, WerewolfNight, WerewolfOut as Out, WerewolfPhase as Phase, WerewolfRole as Role,
+    WerewolfSeat, WerewolfSide as Side, WerewolfView,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -230,6 +230,9 @@ pub struct Werewolf {
     /// 天亮公布的昨晚倒下的人
     #[serde(default)]
     pub dawn: Vec<usize>,
+    /// 已经过去的每一天：白天议事散了记一次，天亮再补上那一夜和死讯。给前端翻旧账用
+    #[serde(default)]
+    pub days: Vec<WerewolfDay>,
     pub save_left: bool,
     pub poison_left: bool,
     #[serde(default)]
@@ -328,6 +331,7 @@ impl Werewolf {
             leaving: Vec::new(),
             night: Night::default(),
             dawn: Vec::new(),
+            days: Vec::new(),
             save_left: true,
             poison_left: true,
             last_guard: None,
@@ -886,6 +890,7 @@ impl Werewolf {
 
     /// 议事散了：回家，过一会儿入夜。
     fn close_day(&mut self, world: &mut World) {
+        self.note_day();
         self.phase = Phase::Dusk;
         self.turn = None;
         let now = world.minutes();
@@ -895,6 +900,78 @@ impl Werewolf {
             Self::clock(self.dawn_at(self.day + 1))
         );
         self.announce(world, &text, true);
+    }
+
+    // ---------- 往期 ----------
+
+    /// 侧栏和往期里用的票：亮票前只有交了票的人，不给 target 和 reason
+    fn ballot_views(&self) -> Vec<WerewolfBallot> {
+        self.ballots
+            .iter()
+            .map(|(v, b)| WerewolfBallot {
+                voter: *v as u32 + 1,
+                target: b.target.filter(|_| self.revealed).map(|t| t as u32 + 1),
+                reason: b.reason.clone().filter(|_| self.revealed),
+            })
+            .collect()
+    }
+
+    /// 夜里各身份的选择（上帝视角）；还没入过夜时为空
+    fn night_view(&self) -> Option<WerewolfNight> {
+        let n = &self.night;
+        (n.night > 0).then(|| WerewolfNight {
+            night: n.night,
+            wolf_lines: n.wolf_lines.clone(),
+            kill: n.kill.map(|k| k as u32 + 1),
+            guard: n.guard.map(|g| g as u32 + 1),
+            check: n.check.map(|(s, wolf)| WerewolfCheck {
+                seat: s as u32 + 1,
+                wolf,
+            }),
+            save: n.save,
+            poison: n.poison.map(|p| p as u32 + 1),
+        })
+    }
+
+    /// 往期里记下今天白天已经发生的事（发言、票）；同一天只记一次，白天还什么都没发生时不记。
+    /// 议事散了时叫一次；天亮时在换天前叫一次；一局在白天就分出胜负（放逐、开枪之后）时由 finish 补记。
+    /// 平票重投的票被清掉重写，这里留下的是最后一轮。
+    fn note_day(&mut self) {
+        if self.day == 0
+            || (self.lines.is_empty() && self.ballots.is_empty())
+            || self.days.iter().any(|d| d.day == self.day)
+        {
+            return;
+        }
+        self.days.push(WerewolfDay {
+            day: self.day,
+            lines: self.lines.clone(),
+            ballots: self.ballot_views(),
+            revealed: self.revealed,
+            night: None,
+            dawn: Vec::new(),
+        });
+    }
+
+    /// 天亮：把昨晚各身份的选择和倒下的人补进那一夜的往期
+    fn note_night(&mut self, night: u32) {
+        let record = self.night_view();
+        let fallen: Vec<u32> = self.dawn.iter().map(|d| *d as u32 + 1).collect();
+        match self.days.iter().position(|d| d.day == night) {
+            Some(at) => {
+                self.days[at].night = record;
+                self.days[at].dawn = fallen;
+            }
+            None => self.days.push(WerewolfDay {
+                day: night,
+                lines: Vec::new(),
+                ballots: Vec::new(),
+                revealed: false,
+                night: record,
+                dawn: fallen,
+            }),
+        }
+        self.days.sort_by_key(|d| d.day);
     }
 
     // ---------- 夜里 ----------
@@ -1087,8 +1164,15 @@ impl Werewolf {
         self.settle_night(world);
         let night = self.night.night;
         let fallen = self.night.fallen.clone();
+        // 昨天白天的发言和票先记进往期，再开新的一天；顺手清掉，
+        // 免得天亮就分出胜负（没走 begin_day）时昨天的票算到今天头上
+        self.note_day();
+        self.lines.clear();
+        self.ballots.clear();
+        self.revealed = false;
         self.day += 1;
         self.dawn = fallen.iter().map(|(i, _)| *i).collect();
+        self.note_night(night);
         let names: Vec<String> = fallen.iter().map(|(i, _)| self.label(*i)).collect();
         let said = if names.is_empty() {
             self.history.push(format!("第 {night} 夜：平安夜"));
@@ -1128,6 +1212,8 @@ impl Werewolf {
     }
 
     fn finish(&mut self, world: &mut World, side: Side) {
+        // 白天分出胜负：今天的事还没记，补进往期（天亮分出胜负时昨天的已经在 dawn 里记过）
+        self.note_day();
         self.phase = Phase::Over;
         self.winner = Some(side);
         self.turn = None;
@@ -1746,28 +1832,9 @@ impl Rules for Werewolf {
                 out_day: s.out_day,
             })
             .collect();
-        let ballots = self
-            .ballots
-            .iter()
-            .map(|(v, b)| WerewolfBallot {
-                voter: *v as u32 + 1,
-                target: b.target.filter(|_| self.revealed).map(|t| t as u32 + 1),
-                reason: b.reason.clone().filter(|_| self.revealed),
-            })
-            .collect();
+        let ballots = self.ballot_views();
         let n = &self.night;
-        let night = (n.night > 0).then(|| WerewolfNight {
-            night: n.night,
-            wolf_lines: n.wolf_lines.clone(),
-            kill: n.kill.map(|k| k as u32 + 1),
-            guard: n.guard.map(|g| g as u32 + 1),
-            check: n.check.map(|(s, wolf)| WerewolfCheck {
-                seat: s as u32 + 1,
-                wolf,
-            }),
-            save: n.save,
-            poison: n.poison.map(|p| p as u32 + 1),
-        });
+        let night = self.night_view();
         let turn = match self.phase {
             Phase::Night => n.wolf_turn,
             _ => self.turn,
@@ -1788,6 +1855,7 @@ impl Rules for Werewolf {
             revealed: self.revealed,
             night,
             dawn: self.dawn.iter().map(|d| *d as u32 + 1).collect(),
+            days: self.days.clone(),
             winner: self.winner,
         })
     }

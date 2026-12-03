@@ -61,7 +61,8 @@ export interface EventsHandle {
 
 type Filter = 'all' | 'speech' | 'thought' | 'important'
 
-const MAX_EVENTS = 300
+/** 记下多少条动态：够复盘一整局狼人杀（几天、几十条发言和投票）；再多就丢最早的 */
+const MAX_EVENTS = 3000
 /** 服务端部分事件文本自带「[D1 07:17]」前缀，与左侧 ev-clock 重复，显示前剥掉 */
 const withoutClock = (text: string) => text.replace(/^\[D\d+\s+\d{1,2}:\d{2}(?::\d{2})?\]\s*/, '')
 
@@ -223,6 +224,52 @@ export function initEvents(game: boolean, dockable: boolean): EventsHandle {
   }
 
   const dock = installFeedDock(dockable)
+
+  /** 把记下的全部动态写成 Markdown 战报下载下来（不受当前筛选影响；刷新页面后记下的会从头再来） */
+  function exportReport() {
+    const now = new Date()
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
+    const time = `${pad(now.getHours())}${pad(now.getMinutes())}`
+    const lines = [
+      '# 小镇战报',
+      '',
+      `- 导出时刻：${now.toLocaleString('zh-CN')}`,
+      `- 共 ${store.length} 条动态（页面最多记 ${MAX_EVENTS} 条）`,
+      '',
+    ]
+    let day = ''
+    for (const e of store) {
+      const [d, at] = e.clock.split(' ')
+      if (d && d !== day) {
+        day = d
+        lines.push('', `## ${displayClock(d)}`, '')
+      }
+      const when = at || displayClock(e.clock)
+      if (e.thought) {
+        const tag = `（想法 · ${e.thought.trigger}）`
+        lines.push(`- ${when} **${e.thought.who}**${tag}：「${playerText(e.text)}」`)
+      } else if (e.say) {
+        const { who, seat, occasion, text } = e.say
+        const seatTag = seat ? `（${seat} 号）` : ''
+        const occasionTag = occasion ? ` · ${occasion}` : ''
+        lines.push(`- ${when} **${who}**${seatTag}${occasionTag}：${playerText(text)}`)
+      } else if (e.important) {
+        lines.push(`- ${when} **${playerText(e.text)}**`)
+      } else {
+        lines.push(`- ${when} ${playerText(e.text)}`)
+      }
+    }
+    const url = URL.createObjectURL(new Blob([`${lines.join('\n')}\n`], { type: 'text/markdown' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `小镇战报-${date}-${time}.md`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
   function expand() {
     pinned = null
     full.hidden = false
@@ -256,6 +303,7 @@ export function initEvents(game: boolean, dockable: boolean): EventsHandle {
     autoPaused = false
     maybeScroll()
   })
+  document.getElementById('event-export')?.addEventListener('click', exportReport)
   list.addEventListener('scroll', () => {
     autoPaused = list.scrollTop + list.clientHeight < list.scrollHeight - 8
   })

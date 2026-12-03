@@ -296,6 +296,60 @@ impl Storage {
         builtin_map(id).is_none() && !id.starts_with("prefab-")
     }
 
+    /// 重新开始之前把小镇目录里的录像整份挪到数据目录下的
+    /// `recordings-backup/<编号>-<UTC 时刻>/`，之后 `remove` 删小镇目录时录像已经不在里面。
+    /// 返回挪走的卷数。没有录像时什么都不做；挪不动就报错，不删小镇（宁可晚点重新开始，也不丢录像）。
+    pub fn keep_recordings(&self, id: &str) -> Result<usize, ApiError> {
+        // 先照 remove 的规矩把地图和小镇目录验一遍：验不过就不搬，免得先动了别处的文件
+        self.map(id)?;
+        let dir = self.town(id)?;
+        let meta = fs::symlink_metadata(&dir)?;
+        if !meta.is_dir() || meta.file_type().is_symlink() {
+            return Err(ApiError::bad("小镇目录无效"));
+        }
+        let source = dir.join(host::recording::RECORDINGS_DIR);
+        let source_meta = match fs::symlink_metadata(&source) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(e.into()),
+        };
+        // 录像目录是符号链接或不是目录：不跟着搬，交给 remove 连小镇目录一起删（链接指向的数据不动）
+        if !source_meta.is_dir() || source_meta.file_type().is_symlink() {
+            return Ok(0);
+        }
+        let root = self.root.join("recordings-backup");
+        fs::create_dir_all(&root)?;
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default();
+        let base = format!("{id}-{}", host::recording::utc_stamp(seconds));
+        // 同一秒里重新开始两次：后面加序号，不覆盖上一份
+        let target = (1..)
+            .map(|n| {
+                if n == 1 {
+                    root.join(&base)
+                } else {
+                    root.join(format!("{base}-{n}"))
+                }
+            })
+            .find(|path| !path.exists())
+            .expect("总有一个没用过的编号");
+        fs::rename(&source, &target).map_err(|e| {
+            ApiError::new(
+                500,
+                format!("录像备份到 {} 失败，已取消重新开始：{e}", target.display()),
+            )
+        })?;
+        let reels = fs::read_dir(&target)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.path().join("header.json").is_file())
+            .count();
+        Ok(reels)
+    }
+
     /// reset：重新开始预制小镇，允许删掉内置的 prefab-<编号>
     pub fn remove(&self, id: &str, reset: bool) -> Result<(), ApiError> {
         let allowed = if reset {

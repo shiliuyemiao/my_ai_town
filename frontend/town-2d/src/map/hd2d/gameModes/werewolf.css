@@ -232,6 +232,10 @@ body.replay-clean .ww-stage {
   right: 14px;
   top: 70px;
   width: 252px;
+  max-height: calc(100% - 86px);
+  overflow-y: auto;
+  /* 板子顶上有天数钮、要能滚：这一块接点击，不再让地图透过去 */
+  pointer-events: auto;
   padding: 10px 14px 12px;
   border-radius: var(--r-m);
   font-size: 13px;
@@ -239,6 +243,42 @@ body.replay-clean .ww-stage {
 .ww-board h4 {
   margin: 0 0 8px;
   font-size: 14px;
+}
+.ww-board h4 ~ h4 {
+  margin-top: 10px;
+}
+
+/* 天数钮：往期几天加「今天」，正在看的那一个按下去 */
+.ww-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 8px;
+}
+.ww-day {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ww-day.on {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--surface);
+}
+.ww-board.dark .ww-day {
+  border-color: rgb(255 255 255 / 0.16);
+  background: rgb(255 255 255 / 0.08);
+  color: #cfd4cf;
+}
+.ww-board.dark .ww-day.on {
+  border-color: #eceee9;
+  background: #eceee9;
+  color: #1d2230;
 }
 .ww-tally {
   display: grid;
@@ -334,10 +374,15 @@ body.replay-clean .ww-stage {
   .ww-board:not(.finale) {
     display: none;
   }
-  .ww-board.finale {
+  .ww-board.finale,
+  .ww-board.has-days {
     top: 110px;
     left: 12px;
     right: 12px;
     width: auto;
+  }
+  /* 带着天数钮的板子窄屏也留着，不然翻不到旧账 */
+  .ww-board.has-days {
+    display: block;
   }
 }

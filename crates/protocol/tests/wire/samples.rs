@@ -1382,6 +1382,25 @@ fn werewolf_roster() -> ServerMsg {
                 poison: None,
             }),
             dawn: vec![],
+            days: vec![WerewolfDay {
+                day: 1,
+                lines: vec![line(1, "我是阿树，第一天先认识大家。", false, false)],
+                ballots: vec![],
+                revealed: false,
+                night: Some(WerewolfNight {
+                    night: 1,
+                    wolf_lines: vec![line(2, "刀 1 号（选 1 号 阿树）", false, false)],
+                    kill: Some(1),
+                    guard: Some(1),
+                    check: Some(WerewolfCheck {
+                        seat: 2,
+                        wolf: true,
+                    }),
+                    save: true,
+                    poison: None,
+                }),
+                dawn: vec![],
+            }],
             winner: Some(WerewolfSide::Good),
         }));
     }

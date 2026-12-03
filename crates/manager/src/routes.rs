@@ -206,8 +206,10 @@ fn api(app: &App, req: &Request, rest: &str, get: bool) -> Result<Response, ApiE
                 return Err(ApiError::new(403, "只有预制小镇能重新开始"));
             }
             app.hosts.close(id)?;
+            // 重新开始会删掉整个小镇目录：先把录像挪走留作复盘，挪不动就不删
+            let reels = app.storage.keep_recordings(id)?;
             app.storage.remove(id, true)?;
-            ok(json!({ "ok": true }))
+            ok(json!({ "ok": true, "recordings": reels }))
         }
         (false, "positions") => {
             let request = body(req)?;

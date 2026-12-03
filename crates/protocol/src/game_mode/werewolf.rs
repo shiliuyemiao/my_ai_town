@@ -132,6 +132,29 @@ pub struct WerewolfNight {
     pub poison: Option<u32>,
 }
 
+/// 往期的一天：白天的发言和票、那一夜各身份的选择、第二天天亮倒下的人。
+/// 侧栏只画此刻（`WerewolfView` 的 lines/ballots/night/dawn），过一天就整块换掉；
+/// 留着这份旧账，前端才能翻回去看前几天的票型和死讯。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WerewolfDay {
+    /// 第几天
+    pub day: u32,
+    /// 那天的发言和遗言，按先后
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<WerewolfLine>,
+    /// 那天的票；只有亮过票才记 target 和 reason（平票重投时记的是最后一轮）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ballots: Vec<WerewolfBallot>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub revealed: bool,
+    /// 那天夜里各身份的选择
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub night: Option<WerewolfNight>,
+    /// 第二天天亮公布的、那一夜倒下的人
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dawn: Vec<u32>,
+}
+
 /// 名册里随时间广播的狼人杀状态（上帝视角），前端按它画横幅、座位和侧栏
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WerewolfView {
@@ -161,6 +184,9 @@ pub struct WerewolfView {
     /// 天亮公布的昨晚倒下的人
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dawn: Vec<u32>,
+    /// 已经过去的每一天，按先后；今天的事仍在上面几个字段里
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub days: Vec<WerewolfDay>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub winner: Option<WerewolfSide>,
 }

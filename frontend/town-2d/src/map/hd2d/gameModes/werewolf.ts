@@ -1,7 +1,10 @@
 import type * as THREE from 'three'
 import type {
   GameModeView,
+  WerewolfBallot,
+  WerewolfDay,
   WerewolfLine,
+  WerewolfNight,
   WerewolfOut,
   WerewolfRole,
   WerewolfSeat,
@@ -14,7 +17,8 @@ import './werewolf.css'
 
 // 狼人杀的画面：不改着色（白天黑夜本来就有），只在地图上画自己的一层界面，上帝视角：
 // 顶上一条横幅说法官此刻在做什么；左边一列座位（号码、名字、身份、出局了没有、轮到谁）；
-// 底下一张卡片放刚说的那段话（夜里是狼人频道）；右边一块板子：票型、夜里各身份的选择、天亮倒下的人、结算翻牌。
+// 底下一张卡片放刚说的那段话（夜里是狼人频道）；右边一块板子：票型、夜里各身份的选择、天亮倒下的人、结算翻牌，
+// 有了往期（view.days）顶上多一排天数钮，翻回去看前几天的票型和死讯。
 // 身份可以藏起来跟着猜（记在本机）。名册每来一拍整层重画，状态没变时场景不会叫它。
 
 const ROLE: Record<WerewolfRole, string> = {
@@ -47,6 +51,8 @@ export class WerewolfLook implements GameModeLook {
   private layer: HTMLElement | null = null
   private view: WerewolfView | null = null
   private hide = hiddenRoles()
+  /** 右侧板子正在翻哪一天：null 是今天，数字是往期里的第几天 */
+  private pick: number | null = null
 
   shadeGround(_material: THREE.Material, _surface: 'land' | 'sea') {}
   shadeStanding(_material: THREE.Material, _who: 'thing' | 'villager') {}
@@ -54,6 +60,10 @@ export class WerewolfLook implements GameModeLook {
   mount(layer: HTMLElement) {
     this.layer = el('div', '', 'ww-hud')
     this.layer.hidden = true
+    // 地图会捕获左键指针来平移、滚轮来缩放；面板上的按下、滚轮、双击不往地图冒泡，
+    // 否则点天数钮会变成拖地图，滚板子会变成缩放（和霜灯镇的面板一样）
+    for (const type of ['pointerdown', 'dblclick', 'wheel'] as const)
+      this.layer.addEventListener(type, (event) => event.stopPropagation())
     layer.append(this.layer)
     this.render()
   }
@@ -188,21 +198,80 @@ export class WerewolfLook implements GameModeLook {
     return card
   }
 
-  /** 右边的板子：按阶段放票型、夜里的选择、天亮的死讯或结算翻牌 */
+  /** 右边的板子：按阶段放票型、夜里的选择、天亮的死讯或结算翻牌。
+   *  有了往期（v.days）就在顶上多一排天数钮，可以翻回去看前几天的票型和死讯 */
   private board(v: WerewolfView) {
+    const days = v.days ?? []
+    if (this.pick !== null && !days.some((d) => d.day === this.pick)) this.pick = null
+    const past = this.pick === null ? null : days.find((d) => d.day === this.pick)!
+    const box = past
+      ? this.pastBoard(past, v.seats)
+      : (this.todayBoard(v) ?? (days.length ? this.idleBoard(v) : null))
+    if (!box || !days.length) return box
+    const tabs = el('div', '', 'ww-days')
+    for (const d of days) tabs.append(this.dayTab(`第 ${d.day} 天`, d.day))
+    tabs.append(this.dayTab('今天', null))
+    box.prepend(tabs)
+    // 窄屏上板子平时只留结算那一块；带着天数钮的留着，不然翻不到旧账
+    box.classList.add('has-days')
+    return box
+  }
+
+  private dayTab(text: string, day: number | null) {
+    const on = this.pick === day
+    const b = button(text, () => {
+      this.pick = day
+      this.render()
+    })
+    b.className = on ? 'ww-day on' : 'ww-day'
+    b.setAttribute('aria-pressed', String(on))
+    return b
+  }
+
+  /** 今天的板子：此刻该看什么就放什么 */
+  private todayBoard(v: WerewolfView) {
     if (v.phase === 'over') return this.finale(v)
-    if (v.phase === 'night' && v.night) return this.nightBoard(v)
-    if (v.revealed && (v.ballots?.length ?? 0) > 0) return this.tally(v)
-    if (v.phase === 'day' && v.day > 1) return this.dawnBoard(v)
+    if (v.phase === 'night' && v.night) return this.nightBoard(v.night, v.seats)
+    if (v.revealed && (v.ballots?.length ?? 0) > 0) return this.tally(v.day, v.ballots ?? [])
+    if (v.phase === 'day' && v.day > 1) return this.dawnBoard(v.day, v.dawn ?? [])
     return null
   }
 
-  private tally(v: WerewolfView) {
+  /** 今天还没有票型、夜里或天亮的消息，但已经有往期可翻：留一块板子放天数钮 */
+  private idleBoard(v: WerewolfView) {
     const box = el('div', '', 'ww-board')
-    box.append(el('h4', `第 ${v.day} 天 · 票型`))
+    box.append(el('h4', v.day > 0 ? `第 ${v.day} 天` : '开局前'))
+    box.append(el('p', '今天还没有票型、夜里或天亮的消息', 'ww-note'))
+    return box
+  }
+
+  /** 往期的一天：票型、那一夜各身份的选择、第二天天亮倒下的人 */
+  private pastBoard(d: WerewolfDay, seats: WerewolfSeat[]) {
+    const box = el('div', '', 'ww-board')
+    box.append(el('h4', `第 ${d.day} 天 · 往期`))
+    const why = d.day === 1 ? '第 1 天是相识日，不投票' : '这天没有亮票'
+    if (d.revealed && d.ballots?.length) this.tallyInto(box, d.ballots)
+    else box.append(el('p', why, 'ww-note'))
+    if (d.night) {
+      box.append(el('h4', `第 ${d.night.night} 夜 · 上帝视角`))
+      this.nightInto(box, d.night, seats)
+      box.append(el('h4', `第 ${d.day + 1} 天 · 天亮了`))
+      this.dawnInto(box, d.dawn ?? [])
+    }
+    return box
+  }
+
+  private tally(day: number, ballots: WerewolfBallot[]) {
+    const box = el('div', '', 'ww-board')
+    box.append(el('h4', `第 ${day} 天 · 票型`))
+    this.tallyInto(box, ballots)
+    return box
+  }
+
+  private tallyInto(box: HTMLElement, ballots: WerewolfBallot[]) {
     const groups = new Map<number, number[]>()
     const abstain: number[] = []
-    for (const b of v.ballots ?? []) {
+    for (const b of ballots) {
       if (b.target) groups.set(b.target, [...(groups.get(b.target) ?? []), b.voter])
       else abstain.push(b.voter)
     }
@@ -216,20 +285,23 @@ export class WerewolfLook implements GameModeLook {
       box.append(row)
     }
     if (abstain.length) box.append(el('p', `弃票：${abstain.join('、')} 号`, 'ww-note'))
+  }
+
+  private nightBoard(night: WerewolfNight, seats: WerewolfSeat[]) {
+    const box = el('div', '', 'ww-board dark')
+    box.append(el('h4', `第 ${night.night} 夜 · 上帝视角`))
+    this.nightInto(box, night, seats)
     return box
   }
 
-  private nightBoard(v: WerewolfView) {
-    const n = v.night!
-    const box = el('div', '', 'ww-board dark')
-    box.append(el('h4', `第 ${n.night} 夜 · 上帝视角`))
+  private nightInto(box: HTMLElement, n: WerewolfNight, seats: WerewolfSeat[]) {
     const row = (icon: WerewolfIcon, title: string, text: string) => {
       const r = el('div', '', 'ww-act')
       r.append(pixelIcon(icon), el('b', title), el('span', text))
       box.append(r)
     }
     row('wolf', '狼人', n.kill ? `刀 ${this.label(n.kill)}` : '还在商量')
-    if (v.seats.some((s) => s.role === 'guard'))
+    if (seats.some((s) => s.role === 'guard'))
       row('guard', '守卫', n.guard ? `守 ${this.label(n.guard)}` : '还没选')
     row(
       'seer',
@@ -237,13 +309,16 @@ export class WerewolfLook implements GameModeLook {
       n.check ? `验 ${this.label(n.check.seat)}：${n.check.wolf ? '狼人' : '好人'}` : '还没验'
     )
     row('witch', '女巫', n.save ? '用解药救人' : n.poison ? `毒 ${this.label(n.poison)}` : '没用药')
+  }
+
+  private dawnBoard(day: number, dawn: number[]) {
+    const box = el('div', '', 'ww-board')
+    box.append(el('h4', `第 ${day} 天 · 天亮了`))
+    this.dawnInto(box, dawn)
     return box
   }
 
-  private dawnBoard(v: WerewolfView) {
-    const box = el('div', '', 'ww-board')
-    box.append(el('h4', `第 ${v.day} 天 · 天亮了`))
-    const dawn = v.dawn ?? []
+  private dawnInto(box: HTMLElement, dawn: number[]) {
     if (!dawn.length) box.append(el('p', '昨晚是平安夜', 'ww-big'))
     else {
       box.append(el('p', '昨晚倒下的是', 'ww-note'))
@@ -255,7 +330,6 @@ export class WerewolfLook implements GameModeLook {
       }
       box.append(el('p', '不说死因，不翻牌', 'ww-note'))
     }
-    return box
   }
 
   private finale(v: WerewolfView) {

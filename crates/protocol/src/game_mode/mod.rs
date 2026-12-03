@@ -18,8 +18,8 @@ pub use tide::{
     TideCircle, TideContext, TideFlare, TideNews, TideNewsKind, TidePhase, TidePlayer, TideView,
 };
 pub use werewolf::{
-    WerewolfBallot, WerewolfCheck, WerewolfContext, WerewolfLine, WerewolfNight, WerewolfOut,
-    WerewolfPhase, WerewolfRole, WerewolfSeat, WerewolfSide, WerewolfView,
+    WerewolfBallot, WerewolfCheck, WerewolfContext, WerewolfDay, WerewolfLine, WerewolfNight,
+    WerewolfOut, WerewolfPhase, WerewolfRole, WerewolfSeat, WerewolfSide, WerewolfView,
 };
 
 use serde::{Deserialize, Serialize};

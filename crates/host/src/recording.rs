@@ -800,7 +800,7 @@ fn unused_id(root: &Path, started_at: u64) -> String {
 }
 
 /// Unix 秒 → `YYYYMMDDTHHMMSSZ`（Howard Hinnant 的 civil_from_days）
-fn utc_stamp(seconds: u64) -> String {
+pub fn utc_stamp(seconds: u64) -> String {
     let days = (seconds / 86_400) as i64;
     let rest = seconds % 86_400;
     let z = days + 719_468;

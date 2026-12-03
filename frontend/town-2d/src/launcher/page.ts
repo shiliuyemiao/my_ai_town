@@ -879,23 +879,34 @@ remove.onclick = async () => {
     enter.disabled = !selected?.available
   }
 }
-// 预制小镇重新开始：清掉这一局（地图、居民、进度）、重新生成岛，进镇后重新出开局设置
+// 预制小镇重新开始：清掉这一局（地图、居民、进度）、重新生成岛，进镇后重新出开局设置。
+// 录像不在清掉的范围内：服务会先把这一局的录像挪到数据目录的 recordings-backup/ 下留作复盘。
 reset.onclick = async () => {
   const map = selected
   const prefab = PREFABS.find((p) => map && prefabTownId(p) === map.id)
   if (!map || !prefab || deleting) return
   actions.open = false
-  if (!window.confirm(`重新开始“${map.name}”？\n\n这一局的村民、记忆和进度都会清掉，从头开始。`))
+  if (
+    !window.confirm(
+      `重新开始“${map.name}”？\n\n这一局的村民、记忆和进度都会清掉，从头开始。\n录像不会删：会挪到数据目录的 recordings-backup/ 下留作复盘。`
+    )
+  )
     return
   deleting = true
   enter.disabled = true
-  $('pause-status').textContent = '正在清掉这一局…'
+  $('pause-status').textContent = '正在备份录像并清掉这一局…'
   try {
-    await api(`/${encodeURIComponent(map.id)}/reset`, {})
+    const kept = await api<{ ok: boolean; recordings?: number }>(
+      `/${encodeURIComponent(map.id)}/reset`,
+      {}
+    )
     forgetCover(map.id)
     for (const key of previews.keys()) if (key.startsWith(`${map.id}:`)) dropPreview(key)
     deleting = false
     await buildPrefab(prefab)
+    $('pause-status').textContent = kept.recordings
+      ? `已重新开始；上一局的 ${kept.recordings} 卷录像已备份。`
+      : '已重新开始。'
   } catch (error) {
     $('pause-status').textContent = errorText(error)
     enter.disabled = !selected?.available

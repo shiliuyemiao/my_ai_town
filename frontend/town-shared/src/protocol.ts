@@ -858,6 +858,18 @@ export interface WerewolfNight {
   save?: boolean
   poison?: number
 }
+/** 往期的一天：白天的发言和票、那一夜各身份的选择、第二天天亮倒下的人。侧栏只画此刻，
+ *  过一天就整块换掉；留着这份旧账才能翻回去看前几天的票型和死讯 */
+export interface WerewolfDay {
+  day: number
+  lines?: WerewolfLine[]
+  /** 那天的票；只有亮过票才给 target 和 reason（平票重投时是最后一轮） */
+  ballots?: WerewolfBallot[]
+  revealed?: boolean
+  night?: WerewolfNight
+  /** 第二天天亮公布的、那一夜倒下的人 */
+  dawn?: number[]
+}
 /** 狼人杀（上帝视角）：座位和身份、此刻轮到谁、今天的发言、票、一夜的选择、天亮倒下的人 */
 export interface WerewolfView {
   phase: WerewolfPhase
@@ -871,6 +883,8 @@ export interface WerewolfView {
   revealed?: boolean
   night?: WerewolfNight
   dawn?: number[]
+  /** 已经过去的每一天，按先后；今天的事仍在上面几个字段里 */
+  days?: WerewolfDay[]
   winner?: WerewolfSide
 }
 
