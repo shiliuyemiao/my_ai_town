@@ -53,7 +53,8 @@ impl Options {
         while let Some(arg) = it.next() {
             match arg.as_str() {
                 "--mock-llm" | "--stop-on-stdin-close" => flags.push(arg),
-                "--root" | "--app" | "--web" | "--host-bin" | "--port" | "--ready-file"
+                "--root" | "--app" | "--web" | "--host-bin" | "--port" | "--host-port"
+                | "--ready-file"
                 | "--session-secret" | "--max-running" => {
                     let value = it.next().ok_or_else(|| format!("{arg} 缺少参数值"))?;
                     values.insert(arg, value);
