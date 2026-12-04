@@ -63,6 +63,8 @@ type Filter = 'all' | 'speech' | 'thought' | 'important'
 
 /** 记下多少条动态：够复盘一整局狼人杀（几天、几十条发言和投票）；再多就丢最早的 */
 const MAX_EVENTS = 3000
+/** 面板里最多画出多少行：再多 DOM 会拖慢展开和切筛选；更早的留在内存里，导出战报时全带上 */
+const MAX_ROWS = 300
 /** 服务端部分事件文本自带「[D1 07:17]」前缀，与左侧 ev-clock 重复，显示前剥掉 */
 const withoutClock = (text: string) => text.replace(/^\[D\d+\s+\d{1,2}:\d{2}(?::\d{2})?\]\s*/, '')
 
@@ -141,9 +143,9 @@ export function initEvents(game: boolean, dockable: boolean): EventsHandle {
     return div
   }
 
-  /** 列表最多留 MAX_EVENTS 行：先删最早一天里最早的一行，这一天删空了再删它的天头 */
+  /** 面板里最多留 MAX_ROWS 行：先删最早一天里最早的一行，这一天删空了再删它的天头 */
   function trim() {
-    while (list.childElementCount > MAX_EVENTS) {
+    while (list.childElementCount > MAX_ROWS) {
       const first = list.firstElementChild!
       const next = first.nextElementSibling
       const keepDay =
@@ -190,7 +192,8 @@ export function initEvents(game: boolean, dockable: boolean): EventsHandle {
   function rerender() {
     list.replaceChildren()
     lastDay = ''
-    for (const e of store) if (matches(e)) append(e)
+    // 内存里留着全部（导出战报用），面板只画最近 MAX_ROWS 行
+    for (const e of store.filter(matches).slice(-MAX_ROWS)) append(e)
     showLatest()
     maybeScroll(true)
   }
@@ -235,7 +238,7 @@ export function initEvents(game: boolean, dockable: boolean): EventsHandle {
       '# 小镇战报',
       '',
       `- 导出时刻：${now.toLocaleString('zh-CN')}`,
-      `- 共 ${store.length} 条动态（页面最多记 ${MAX_EVENTS} 条）`,
+      `- 共 ${store.length} 条动态（页面最多记 ${MAX_EVENTS} 条，面板只显示最近 ${MAX_ROWS} 条）`,
       '',
     ]
     let day = ''

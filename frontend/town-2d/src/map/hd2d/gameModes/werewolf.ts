@@ -84,11 +84,13 @@ export class WerewolfLook implements GameModeLook {
     return this.hide ? null : pixelIcon(role)
   }
 
-  private render() {
+  private render(keepScroll = true) {
     const root = this.layer
     if (!root) return
     const v = this.view
     root.hidden = !v
+    // 名册每来一拍整层重画：先记下板子滚到哪，画完接着往下看；翻到另一天时从顶开始
+    const top = keepScroll ? (root.querySelector<HTMLElement>('.ww-board')?.scrollTop ?? 0) : 0
     root.replaceChildren()
     if (!v) return
     root.classList.toggle('ww-dark', v.phase === 'night' || v.phase === 'dusk')
@@ -96,7 +98,10 @@ export class WerewolfLook implements GameModeLook {
     const stage = this.stage(v)
     if (stage) root.append(stage)
     const board = this.board(v)
-    if (board) root.append(board)
+    if (board) {
+      root.append(board)
+      board.scrollTop = top
+    }
   }
 
   /** 顶上的横幅：阶段、轮到谁、投了几票 */
@@ -221,7 +226,8 @@ export class WerewolfLook implements GameModeLook {
     const on = this.pick === day
     const b = button(text, () => {
       this.pick = day
-      this.render()
+      // 换一天看：从这一页的顶上开始，不接着上一页的位置
+      this.render(false)
     })
     b.className = on ? 'ww-day on' : 'ww-day'
     b.setAttribute('aria-pressed', String(on))
